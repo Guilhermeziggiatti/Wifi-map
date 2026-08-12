@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RF-SLAM Real-Time Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="dashboard">
+    <header>
+      <h1>📡 Wifi-map Real-Time Monitor</h1>
+      <div id="status-connection" class="badge connecting">Desconectado</div>
+    </header>
+
+    <main class="grid-container">
+      <!-- O Canvas do Radar Autônomo -->
+      <section class="card radar-section">
+        <h2>🤖 Mapeamento Cego de Ocupação (Autodescoberta)</h2>
+        <div class="canvas-container">
+          <canvas id="slamCanvas" width="500" height="500"></canvas>
+        </div>
+        <div class="legend">
+          <span><b style="color: #00ff66">■</b> Espaço Livre</span>
+          <span><b style="color: #555">■</b> Desconhecido</span>
+          <span><b style="color: #ff3333">■</b> Parede/Móvel</span>
+        </div>
+      </section>
+
+      <!-- Listas de Dispositivos por Proximidade -->
+      <section class="card devices-section">
+        <div class="list-container">
+          <h2>🔵 Dispositivo Bluetooth Alvo</h2>
+          <div class="custom-select-wrapper">
+            <select id="bluetooth-dropdown" class="cyber-select">
+              <option value="all">🔍 Escanear Todos Próximos</option>
+            </select>
+          </div>
+          <ul id="bluetooth-list" class="device-list">
+            <li class="empty">Selecione um dispositivo acima para isolar o sinal...</li>
+          </ul>
+        </div>
+        
+        <div class="list-container">
+          <h2>🌐 Dispositivos na Rede Local</h2>
+          <ul id="network-list" class="device-list">
+            <li class="empty">Varrendo rede ARP...</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <!-- Chat Section -->
+    <section class="card chat-section">
+      <h2>💬 Chat de Proximidade Bluetooth Off-Grid</h2>
+      <div id="chat-alert-box" class="chat-alert" style="display: none;">
+        ⚠️ Dispositivo Próximo Detectado! Entrando no canal privado...
+      </div>
+      
+      <div class="chat-window">
+        <div id="chat-messages" class="chat-messages-container">
+          <div class="system-msg">[Sistema] Selecione um dispositivo e envie um ping de pareamento...</div>
+        </div>
+        
+        <div class="chat-input-area">
+          <input type="text" id="chat-input" placeholder="Digite uma mensagem via rádio..." disabled />
+          <button id="btn-send-chat" class="cyber-btn" disabled>Enviar PING</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/main.js" defer></script>
+</body>
+</html>
