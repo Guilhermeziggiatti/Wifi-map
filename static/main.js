@@ -1,39 +1,39 @@
-// ConfiguraÃ§Ã£o do WebSocket
 const WS_URL = "ws://127.0.0.1:8080/ws/live";
 
 let socket;
-const canvas = document.getElementById('slamCanvas');
-const ctx = canvas.getContext('2d');
-const statusBadge = document.getElementById('status-connection');
-const dropdown = document.getElementById('bluetooth-dropdown');
+const canvas = document.getElementById("slamCanvas");
+const ctx = canvas.getContext("2d");
+const statusBadge = document.getElementById("status-connection");
+const dropdown = document.getElementById("bluetooth-dropdown");
+const chatInput = document.getElementById("chat-input");
+const btnSend = document.getElementById("btn-send-chat");
+const chatMessages = document.getElementById("chat-messages");
+const alertBox = document.getElementById("chat-alert-box");
 
-// Chat elements
-const chatInput = document.getElementById('chat-input');
-const btnSend = document.getElementById('btn-send-chat');
-const chatMessages = document.getElementById('chat-messages');
-const alertBox = document.getElementById('chat-alert-box');
-
-// Estado global
 let latestGrid = null;
 let phosphorAlpha = 0.06;
 let sweepAngle = -Math.PI / 2;
 const sweepSpeed = 0.015;
 const cellW = canvas.width / 50;
 const cellH = canvas.height / 50;
-let knownDevices = new Set();
 let bleChatActive = true;
 let selectedBluetoothDevice = null;
-
-// Vetor Direcional (RSSI Delta)
 let previousRssiValue = -100;
-let pulseScale = 1;
-let directionArrow = "â¬Œ";
+let directionArrow = "ESTAVEL";
 let arrowColor = "#58a6ff";
-let subText = "Aguardando calibraÃ§Ã£o de movimento...";
+let subText = "Aguardando leitura de sinal...";
 let targetDistanceInMeters = 0;
 
 function isClassicBluetoothDevice(device) {
   return Boolean(device?.name && device.name.startsWith("Classico:"));
+}
+
+function normalizeDeviceName(device) {
+  const rawName = device?.name?.trim();
+  if (!rawName || rawName.toLowerCase() === "unknown") {
+    return "Dispositivo BLE privado";
+  }
+  return rawName;
 }
 
 function updateBleChatState(isActive) {
@@ -44,9 +44,9 @@ function updateBleChatState(isActive) {
     alertBox.style.backgroundColor = "rgba(255, 51, 51, 0.15)";
     alertBox.style.borderColor = "#ff3333";
     alertBox.style.color = "#ff3333";
-    alertBox.textContent = "Modulo WinRT ausente no SO. Chat via Hardware BLE desativado (Modo Somente-Leitura).";
+    alertBox.textContent = "WinRT nao disponivel neste sistema. O canal experimental BLE esta em modo somente leitura.";
     chatInput.disabled = true;
-    chatInput.placeholder = "Chat indisponivel (Sem WinRT)...";
+    chatInput.placeholder = "Canal BLE indisponivel neste ambiente...";
     btnSend.disabled = true;
     return;
   }
@@ -55,20 +55,19 @@ function updateBleChatState(isActive) {
   alertBox.style.borderColor = "";
   alertBox.style.color = "";
 
-  if (dropdown.value === 'all') {
+  if (dropdown.value === "all") {
     alertBox.style.display = "none";
     chatInput.disabled = true;
-    chatInput.placeholder = "Digite uma mensagem via radio...";
+    chatInput.placeholder = "Selecione um dispositivo para testar o canal BLE...";
     btnSend.disabled = true;
     return;
   }
 
   chatInput.disabled = false;
-  chatInput.placeholder = `Escrever para [${dropdown.value}]...`;
+  chatInput.placeholder = `Enviar teste para [${dropdown.value}]...`;
   btnSend.disabled = false;
 }
 
-// InicializaÃ§Ã£o
 function initWebSocket() {
   socket = new WebSocket(WS_URL);
 
@@ -92,54 +91,53 @@ function initWebSocket() {
 
     if (data.type === "incoming_chat") {
       alertBox.style.display = "block";
-      alertBox.textContent = `ðŸ’¬ Nova mensagem de ${data.from_mac}!`;
+      alertBox.textContent = `Mensagem recebida de ${data.from_mac}.`;
       appendChatMessage("peer-msg", `${data.from_mac}: ${data.message}`);
 
       dropdown.value = data.from_mac;
       if (bleChatActive) {
         chatInput.disabled = false;
         btnSend.disabled = false;
-        chatInput.placeholder = `Escrever para [${data.from_mac}]...`;
+        chatInput.placeholder = `Enviar teste para [${data.from_mac}]...`;
       }
     }
 
     if (data.devices_bluetooth) {
-      data.devices_bluetooth.forEach(dev => {
-        if (!knownDevices.has(dev.mac)) {
-          knownDevices.add(dev.mac);
-          const opt = document.createElement('option');
+      data.devices_bluetooth.forEach((dev) => {
+        const existingOption = dropdown.querySelector(`option[value="${dev.mac}"]`);
+        if (!existingOption) {
+          const opt = document.createElement("option");
           opt.value = dev.mac;
-          opt.textContent = `${dev.name || 'Dispositivo'} (${dev.mac})`;
+          opt.textContent = `${normalizeDeviceName(dev)} (${dev.mac})`;
           dropdown.appendChild(opt);
+        } else {
+          existingOption.textContent = `${normalizeDeviceName(dev)} (${dev.mac})`;
         }
       });
 
       const selectedMac = dropdown.value;
-      const filteredBluetooth = selectedMac === 'all'
+      const filteredBluetooth = selectedMac === "all"
         ? data.devices_bluetooth
-        : data.devices_bluetooth.filter(d => d.mac === selectedMac);
+        : data.devices_bluetooth.filter((d) => d.mac === selectedMac);
       selectedBluetoothDevice = filteredBluetooth[0] || null;
 
-      updateDeviceList('bluetooth-list', filteredBluetooth, 'mac', 'rssi', true);
+      updateDeviceList("bluetooth-list", filteredBluetooth, "mac", "rssi", true);
     }
 
-    updateDeviceList('network-list', data.devices_network, 'ip', 'mac', false);
+    updateDeviceList("network-list", data.devices_network, "ip", "mac", false);
     if (data.grid) latestGrid = data.grid;
   };
 }
 
-// Loop de animaÃ§Ã£o independente do WebSocket (60 FPS)
 function animationLoop() {
   ctx.fillStyle = `rgba(13, 17, 23, ${phosphorAlpha})`;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (latestGrid) drawGrid(latestGrid);
-
   drawRadarSweep();
-
-  drawSensorAnchor(5, 5, "NÃ³ A (Wi-Fi Base)");
-  drawSensorAnchor(45, 5, "NÃ³ B");
-  drawSensorAnchor(25, 45, "NÃ³ C");
+  drawSensorAnchor(5, 5, "No A");
+  drawSensorAnchor(45, 5, "No B");
+  drawSensorAnchor(25, 45, "No C");
 
   sweepAngle += sweepSpeed;
   if (sweepAngle > Math.PI * 1.5) sweepAngle = -Math.PI / 2;
@@ -171,7 +169,7 @@ function drawGrid(grid) {
   const selectedMac = dropdown.value;
   const currentRssi = selectedBluetoothDevice?.rssi;
 
-  if (selectedMac !== 'all' && typeof currentRssi === "number" && currentRssi > -100) {
+  if (selectedMac !== "all" && typeof currentRssi === "number" && currentRssi > -100) {
     const measuredPower = -50;
     const environmentalFactor = 2.2;
     targetDistanceInMeters = Math.pow(10, (measuredPower - currentRssi) / (10 * environmentalFactor));
@@ -185,19 +183,17 @@ function drawGrid(grid) {
 
     const rssiDelta = currentRssi - previousRssiValue;
     if (rssiDelta > 1.5) {
-      directionArrow = "â¬†ï¸ APROXIMAÃ‡ÃƒO DETECTADA";
+      directionArrow = "APROXIMANDO";
       arrowColor = "#00ff66";
-      subText = "Alvo encurtando distÃ¢ncia em relaÃ§Ã£o ao perÃ­metro.";
-      pulseScale = 1.3;
+      subText = "O sinal ficou mais forte no ultimo ciclo.";
     } else if (rssiDelta < -1.5) {
-      directionArrow = "â¬‡ï¸ AFASTAMENTO DETECTADA";
+      directionArrow = "AFASTANDO";
       arrowColor = "#ff3333";
-      subText = "Alvo recuando para fora da zona de cobertura.";
-      pulseScale = 0.8;
-    } else if (Math.abs(rssiDelta) <= 1.5 && previousRssiValue > -100) {
-      directionArrow = "â¬Œ DISTÃ‚NCIA ESTÃVEL";
+      subText = "O sinal ficou mais fraco no ultimo ciclo.";
+    } else if (previousRssiValue > -100) {
+      directionArrow = "ESTAVEL";
       arrowColor = "#58a6ff";
-      subText = "Alvo mantendo posiÃ§Ã£o constante.";
+      subText = "A intensidade do sinal esta estavel.";
     }
 
     if (Math.random() < 0.1) previousRssiValue = currentRssi;
@@ -213,7 +209,6 @@ function drawGrid(grid) {
     ctx.stroke();
 
     const targetPulse = 1 + Math.sin(Date.now() * 0.01) * 0.2;
-
     ctx.shadowColor = "#ff3333";
     ctx.shadowBlur = 15;
     ctx.fillStyle = "#ff3333";
@@ -230,18 +225,18 @@ function drawGrid(grid) {
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 10px monospace";
-    ctx.fillText(`ALVO: ${targetDistanceInMeters.toFixed(1)}m`, targetX + 18, targetY + 4);
+    ctx.fillText(`Alvo: ${targetDistanceInMeters.toFixed(1)} m`, targetX + 18, targetY + 4);
     ctx.restore();
 
     ctx.save();
     ctx.fillStyle = "#ffffff";
     ctx.font = "12px sans-serif";
-    ctx.fillText(`STATUS TELEMETRIA: ${subText}`, 20, 430);
+    ctx.fillText(`Telemetria: ${subText}`, 20, 430);
     ctx.fillStyle = arrowColor;
     ctx.font = "bold 14px monospace";
-    ctx.fillText(`${directionArrow} | SINAL: [${currentRssi} dBm]`, 20, 455);
+    ctx.fillText(`${directionArrow} | Sinal: [${currentRssi} dBm]`, 20, 455);
     ctx.fillStyle = "#ff3333";
-    ctx.fillText(`DISTÃ‚NCIA DO CHIP DE RÃDIO: ${targetDistanceInMeters.toFixed(2)} METROS`, 20, 480);
+    ctx.fillText(`Distancia estimada do radio: ${targetDistanceInMeters.toFixed(2)} m`, 20, 480);
     ctx.restore();
   }
 }
@@ -298,32 +293,29 @@ function updateDeviceList(elementId, devices, key1, key2, isBluetooth) {
   ul.innerHTML = "";
 
   if (!devices || devices.length === 0) {
-    ul.innerHTML = `<li class="empty">Nenhum dispositivo na area de varredura real</li>`;
+    ul.innerHTML = "<li class=\"empty\">Nenhum dispositivo encontrado nesta varredura.</li>";
     return;
   }
 
-  for (let i = 0; i < devices.length; i++) {
-    const dev = devices[i];
-    const li = document.createElement('li');
+  for (const dev of devices) {
+    const li = document.createElement("li");
     li.className = "device-item-cyber";
 
     if (isBluetooth) {
       const isClassic = isClassicBluetoothDevice(dev);
-      const cleanName = isClassic
-        ? dev.name.replace("Classico:", "").trim()
-        : (dev.name || "Aparelho Bluetooth");
+      const cleanName = isClassic ? dev.name.replace("Classico:", "").trim() : normalizeDeviceName(dev);
 
       let badgeHtml = "";
       let subDetailHtml = "";
       if (isClassic) {
-        badgeHtml = `<span class="badge-tech classic-badge">CLASSICO</span>`;
+        badgeHtml = "<span class=\"badge-tech classic-badge\">CLASSICO</span>";
         subDetailHtml = `<span class="tech-mac">MAC: ${dev[key1]}</span>`;
       } else {
         const rssi = typeof dev[key2] === "number" ? dev[key2] : "N/A";
         let signalColor = "#00ff66";
         if (typeof rssi === "number" && rssi < -80) signalColor = "#ff3333";
         else if (typeof rssi === "number" && rssi < -65) signalColor = "#ffaa00";
-        badgeHtml = `<span class="badge-tech ble-badge">BLE</span>`;
+        badgeHtml = "<span class=\"badge-tech ble-badge\">BLE</span>";
         subDetailHtml = `<span class="tech-mac" style="color: ${signalColor}">Sinal: ${rssi} dBm</span> | <span class="tech-mac">MAC: ${dev[key1]}</span>`;
       }
 
@@ -340,8 +332,8 @@ function updateDeviceList(elementId, devices, key1, key2, isBluetooth) {
       li.innerHTML = `
         <div class="device-info-wrapper">
           <div class="device-header-row">
-            <strong class="device-name-text">${dev.name || 'Equipamento IP'}</strong>
-            <span class="badge-tech wifi-badge">WI-FI</span>
+            <strong class="device-name-text">${dev.name || "Equipamento IP"}</strong>
+            <span class="badge-tech wifi-badge">REDE</span>
           </div>
           <div class="device-meta-row">
             <span class="tech-mac">IP: ${dev[key1]}</span> | <span class="tech-mac">MAC: ${dev[key2]}</span>
@@ -349,25 +341,25 @@ function updateDeviceList(elementId, devices, key1, key2, isBluetooth) {
         </div>
       `;
     }
+
     ul.appendChild(li);
   }
 }
 
-dropdown.addEventListener('change', () => {
+dropdown.addEventListener("change", () => {
   const selectedMac = dropdown.value;
   if (!bleChatActive) {
     updateBleChatState(false);
     return;
   }
 
-  if (selectedMac !== 'all') {
+  if (selectedMac !== "all") {
     chatInput.disabled = false;
     btnSend.disabled = false;
-    chatInput.placeholder = `Escrever para [${selectedMac}]...`;
-
+    chatInput.placeholder = `Enviar teste para [${selectedMac}]...`;
     alertBox.style.display = "block";
-    alertBox.textContent = `âš ï¸ Dispositivo PrÃ³ximo Detectado! Entrando no canal privado...`;
-    appendChatMessage("system-msg", `[Sistema] Tentando pareamento RFCOMM com ${selectedMac}...`);
+    alertBox.textContent = "Dispositivo proximo detectado. Canal experimental BLE selecionado.";
+    appendChatMessage("system-msg", `[Sistema] Tentando abrir o canal BLE com ${selectedMac}...`);
 
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({
@@ -379,7 +371,7 @@ dropdown.addEventListener('change', () => {
     chatInput.disabled = true;
     btnSend.disabled = true;
     alertBox.style.display = "none";
-    chatInput.placeholder = `Digite uma mensagem via rÃ¡dio...`;
+    chatInput.placeholder = "Selecione um dispositivo para testar o canal BLE...";
   }
 });
 
@@ -388,7 +380,7 @@ function sendChatMessage() {
   if (!msg || !bleChatActive) return;
 
   const selectedMac = dropdown.value;
-  if (selectedMac === 'all') return;
+  if (selectedMac === "all") return;
 
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({
@@ -398,15 +390,17 @@ function sendChatMessage() {
     }));
   }
 
-  appendChatMessage("my-msg", `VocÃª: ${msg}`);
+  appendChatMessage("my-msg", `Voce: ${msg}`);
   chatInput.value = "";
 }
 
-btnSend.addEventListener('click', sendChatMessage);
-chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendChatMessage(); });
+btnSend.addEventListener("click", sendChatMessage);
+chatInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") sendChatMessage();
+});
 
 function appendChatMessage(className, text) {
-  const div = document.createElement('div');
+  const div = document.createElement("div");
   div.className = className;
   div.textContent = text;
   chatMessages.appendChild(div);
