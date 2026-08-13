@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import app
 from scanners import bluetooth_scan
@@ -22,6 +23,37 @@ class BluetoothScanTests(unittest.TestCase):
     def setUp(self):
         bluetooth_scan.BLE_NAME_CACHE.clear()
 
+    def test_scan_bluetooth_labels_private_randomized_mac_when_name_is_unknown(self):
+        hidden_scan = {
+            "1": (FakeDevice("43:62:30:E7:41:E5", name="Unknown"), FakeAdvData(None, -59)),
+        }
+
+        with patch.object(bluetooth_scan, "BLEAK_AVAILABLE", True):
+            scanner = SimpleNamespace()
+            scanner.discover = unittest.mock.AsyncMock(return_value=hidden_scan)
+            with patch.object(bluetooth_scan, "BleakScanner", scanner, create=True):
+                result = asyncio.run(bluetooth_scan.scan_bluetooth())
+
+        self.assertEqual(result[0]["name"], "Dispositivo BLE Privado")
+
+    def test_scan_bluetooth_uses_vendor_prefix_when_name_is_hidden(self):
+        hidden_scan = {
+            "1": (FakeDevice("D3:51:1D:AA:BB:CC"), FakeAdvData(None, -59)),
+        }
+
+        with patch.object(bluetooth_scan, "BLEAK_AVAILABLE", True):
+            scanner = SimpleNamespace()
+            scanner.discover = unittest.mock.AsyncMock(return_value=hidden_scan)
+            with patch.object(
+                bluetooth_scan,
+                "BleakScanner",
+                scanner,
+                create=True,
+            ):
+                result = asyncio.run(bluetooth_scan.scan_bluetooth())
+
+        self.assertEqual(result[0]["name"], "Smart Watch / Wearable")
+
     def test_scan_bluetooth_reuses_cached_name_when_advertisement_has_no_name(self):
         first_scan = {
             "1": (FakeDevice("AA:BB:CC:DD:EE:FF"), FakeAdvData("Fone Sala", -55)),
@@ -31,7 +63,9 @@ class BluetoothScanTests(unittest.TestCase):
         }
 
         with patch.object(bluetooth_scan, "BLEAK_AVAILABLE", True):
-            with patch.object(bluetooth_scan.BleakScanner, "discover", side_effect=[first_scan, second_scan]):
+            scanner = SimpleNamespace()
+            scanner.discover = unittest.mock.AsyncMock(side_effect=[first_scan, second_scan])
+            with patch.object(bluetooth_scan, "BleakScanner", scanner, create=True):
                 first_result = asyncio.run(bluetooth_scan.scan_bluetooth())
                 second_result = asyncio.run(bluetooth_scan.scan_bluetooth())
 

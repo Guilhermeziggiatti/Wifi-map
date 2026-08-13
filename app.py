@@ -16,6 +16,12 @@ from scanners.ble_chat_server import create_ble_chat_server
 from processors.slam_processor import SlamProcessor
 from mock_nodes import run_mock_nodes
 
+try:
+    import winrt  # type: ignore
+    WINRT_AVAILABLE = True
+except ImportError:
+    WINRT_AVAILABLE = False
+
 
 class ConnectionManager:
     def __init__(self):
@@ -65,6 +71,24 @@ def merge_bluetooth_devices(ble_devices, classic_devices):
     return merged
 
 
+def is_ble_chat_active() -> bool:
+    return WINRT_AVAILABLE and bool(ble_chat_server and getattr(ble_chat_server, "running", False))
+
+
+def build_live_payload(
+    bluetooth_devices,
+    network_devices,
+    grid,
+    ble_chat_active,
+):
+    return {
+        "devices_bluetooth": bluetooth_devices,
+        "devices_network": network_devices,
+        "grid": grid,
+        "ble_chat_active": ble_chat_active,
+    }
+
+
 async def on_ble_message_received(message: str, from_mac: str):
     """Callback quando mensagem chega via Bluetooth real"""
     print(f"📨 BLE Message from {from_mac}: {message}")
@@ -79,13 +103,14 @@ async def on_ble_message_received(message: str, from_mac: str):
 async def slam_loop():
     while True:
         slam_processor.process_environment()
-        
-        payload = {
-            "devices_bluetooth": bluetooth_devices,
-            "devices_network": network_devices,
-            "grid": slam_processor.get_grid_json()
-        }
-        
+
+        payload = build_live_payload(
+            bluetooth_devices=bluetooth_devices,
+            network_devices=network_devices,
+            grid=slam_processor.get_grid_json(),
+            ble_chat_active=is_ble_chat_active(),
+        )
+
         await manager.broadcast(json.dumps(payload))
         await asyncio.sleep(0.5)
 

@@ -11,14 +11,18 @@ ARP_ENTRY_REGEX = re.compile(
 SOCKET_TOUCH_PORTS = (80, 443, 5341, 8080, 7000)
 
 KNOWN_OUI_PREFIXES = {
-    "00:1A:11": "Google/Chromecast",
-    "A4:77:33": "Google/Chromecast",
-    "74:D4:35": "Apple",
-    "B8:27:EB": "Apple",
-    "F4:F5:DB": "Samsung",
-    "98:D3:31": "Samsung",
-    "BC:DD:C2": "TP-Link",
-    "50:C7:BF": "TP-Link",
+    "00:1A:11": "Google / Chromecast",
+    "A4:77:33": "Google Device",
+    "74:D4:35": "Apple iPhone",
+    "B8:27:EB": "Raspberry Pi",
+    "F4:F5:DB": "Samsung Galaxy",
+    "98:D3:31": "Samsung SmartTV",
+    "BC:DD:C2": "TP-Link Router",
+    "50:C7:BF": "TP-Link IoT",
+    "28:D2:44": "Asus Motherboard",
+    "64:52:99": "Intel Corporation",
+    "04:D4:C4": "Intel Wireless",
+    "C0:3C:59": "Xiaomi Device",
 }
 
 
@@ -66,11 +70,56 @@ def resolve_hostname(ip: str) -> Optional[str]:
     try:
         return socket.gethostbyaddr(ip)[0]
     except OSError:
+        hostname = resolve_hostname_via_ping(ip)
+        if hostname:
+            return hostname
+        return resolve_hostname_via_nbtstat(ip)
+
+
+def resolve_hostname_via_ping(ip: str) -> Optional[str]:
+    try:
+        output = subprocess.check_output(
+            ["ping", "-a", "-n", "1", "-w", "200", ip],
+            text=True,
+            encoding="cp850",
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.SubprocessError, OSError):
         return None
 
+    match = re.search(r"Pinging\s+([^\s\[]+)\s+\[", output, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return None
 
-def vendor_from_mac(normalized_mac: str) -> str:
-    return KNOWN_OUI_PREFIXES.get(normalized_mac[:8], "Desconhecido")
+
+def resolve_hostname_via_nbtstat(ip: str) -> Optional[str]:
+    try:
+        output = subprocess.check_output(
+            ["nbtstat", "-A", ip],
+            text=True,
+            encoding="cp850",
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+    match = re.search(r"^\s*([A-Z0-9\-_.]+)\s+<00>\s+UNIQUE", output, re.IGNORECASE | re.MULTILINE)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
+def get_vendor_by_mac(mac: str) -> str:
+    clean_mac = mac.replace("-", ":").upper()
+    oui = clean_mac[:8]
+
+    for prefix, name in KNOWN_OUI_PREFIXES.items():
+        if oui.startswith(prefix):
+            return name
+    return "Dispositivo Oculto"
 
 
 def parse_arp_output(output: str) -> List[Dict[str, Any]]:
@@ -90,8 +139,8 @@ def parse_arp_output(output: str) -> List[Dict[str, Any]]:
         seen_macs.add(normalized_mac)
         hostname = resolve_hostname(ip)
         if not hostname:
-            vendor = vendor_from_mac(normalized_mac)
-            hostname = f"{vendor} ({ip})" if vendor != "Desconhecido" else f"Dispositivo de Rede ({ip})"
+            vendor = get_vendor_by_mac(normalized_mac)
+            hostname = f"{vendor} ({ip})"
 
         devices.append({"ip": ip, "mac": normalized_mac, "name": hostname})
 
